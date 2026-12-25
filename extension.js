@@ -21,6 +21,7 @@
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Fav from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
 import St from 'gi://St';
 import Shell from 'gi://Shell';
@@ -32,6 +33,7 @@ import { loadFile } from './utils.js';
 import { Timer } from './timer.js';
 import { Style } from './style.js';
 import { Dock } from './dock.js';
+import { planDocks } from './dockPlan.js';
 import { Services } from './services.js';
 import { Integrations } from './integrations.js';
 import { WindowTracker } from './windowTracker.js';
@@ -102,6 +104,7 @@ const REACTIONS = Object.freeze({
   'calendar-icon': ['layout', 'animate_refresh'],
   'clock-icon': ['layout', 'animate_refresh'],
   'favorites-only': ['layout', 'animate_refresh'],
+  'isolate-monitors': ['animate_refresh'],
   'downloads-path': ['downloads_setup'],
   'dock-location': ['layout', 'recreate_docks', 'animate_preview'],
   'icon-resolution': [
@@ -154,73 +157,33 @@ const REACTIONS = Object.freeze({
 });
 
 export default class Dash2DockLiteExt extends Extension {
-  createDock() {
-    let d = new Dock({ extension: this });
-    d.extension = this;
+  createDock(monitorIndex, config) {
+    let d = new Dock({ extension: this, monitorIndex, config });
     d.opacity = 0; // animate
     d.dock();
     this.dock = d;
     this.docks.push(this.dock);
     this.listeners = [this.services, ...this.docks];
-    this._monitorIndex = 0;
     return d;
   }
 
   createTheDocks() {
-    this.docks = this.docks ?? [];
-
-    if (this._config.docks) {
-      let count = this._config['docks'].length;
-      if (count != this.docks.length) {
-        this.destroyDocks();
-      }
-      this._config.docks.forEach((dc) => {
-        let index = -1;
-        let dc_monitor = dc['monitor'] ?? {};
-        for (let i = 0; i < Main.layoutManager.monitors.length; i++) {
-          let m = Main.layoutManager.monitors[i];
-          if (m.x == dc_monitor['x'] && m.y == dc_monitor['y']) {
-            index = m.index;
-            break;
-          }
-        }
-        if (index != -1) {
-          let d = this.createDock();
-          d._monitorIndex = index;
-          d._config = dc;
-        }
-      });
+    const plan = planDocks(
+      Main.layoutManager.monitors,
+      this._config?.docks,
+      this.multi_monitor_preference === 1,
+      this._queryDisplay(Main.layoutManager.primaryIndex)
+    );
+    const current = this.docks ?? [];
+    if (plan.length === current.length && plan.every(({ monitorIndex, config }, i) =>
+      current[i]._monitorIndex === monitorIndex && current[i]._config === config
+    )) {
       return;
     }
 
-    // only one dock
-    if (
-      Main.layoutManager.monitors.length == 1 ||
-      this.multi_monitor_preference == 0
-    ) {
-      if (this.docks.length > 1) {
-        this.destroyDocks();
-      }
-      if (this.docks.length == 0) {
-        this.createDock();
-      }
-      return;
-    }
-
-    if (
-      Main.layoutManager.monitors.length > 0 &&
-      this.multi_monitor_preference == 1
-    ) {
-      let count = Main.layoutManager.monitors.length;
-      if (this.docks.length == count) {
-        return;
-      }
-      this.destroyDocks();
-
-      for (let i = 0; i < count; i++) {
-        let d = this.createDock();
-        d._monitorIndex = i;
-      }
+    this.destroyDocks();
+    for (const { monitorIndex, config } of plan) {
+      this.createDock(monitorIndex, config);
     }
   }
 
@@ -258,6 +221,7 @@ export default class Dash2DockLiteExt extends Extension {
   }
 
   enable() {
+    console.log(`[dash2dock] enable shell=${Config.PACKAGE_VERSION} version=${this.metadata.version}`);
     // Use UUID to avoid conflicting with other instances of this extensions (multi user setup)
     if (!this.uuid) {
       this.uuid = GLib.get_user_name();
@@ -379,6 +343,7 @@ export default class Dash2DockLiteExt extends Extension {
     this._loTimer?.cancel(this._iconSpacingDebounceSeq);
     this._debounceStyleSeq = null;
     this._iconSpacingDebounceSeq = null;
+    this._monitorUpdateSeq = null;
 
     this._timer = null;
     this._hiTimer = null;
@@ -392,6 +357,7 @@ export default class Dash2DockLiteExt extends Extension {
     this.icon_theme = null;
 
     console.log('dash2dock-lite disabled');
+    console.log('[dash2dock] disable complete');
 
     probe(this, 'after-disable', probeTimers);
   }
@@ -423,6 +389,7 @@ export default class Dash2DockLiteExt extends Extension {
 
   startUp() {
     this.createTheDocks();
+    console.log(`[dash2dock] dock-setup monitors=${Main.layoutManager.monitors.length} docks=${this.docks.length}`);
     this._loTimer.runOnce(() => {
       this._updateWidgetStyle();
       this.animate({ refresh: true });
@@ -752,11 +719,11 @@ export default class Dash2DockLiteExt extends Extension {
     this._appSystem.connectObject(
       'installed-changed',
       () => {
-        this._onAppsChanged();
+        this._onAppsChanged('installed-apps');
       },
       'app-state-changed',
       () => {
-        this._onAppsChanged();
+        this._onAppsChanged('running-apps');
       },
       this
     );
@@ -765,7 +732,7 @@ export default class Dash2DockLiteExt extends Extension {
     this._appFavorites.connectObject(
       'changed',
       () => {
-        this._onAppsChanged();
+        this._onAppsChanged('favorites');
       },
       this
     );
@@ -820,6 +787,7 @@ export default class Dash2DockLiteExt extends Extension {
       // this.startUp.bind(this),
       'monitors-changed',
       () => {
+        console.log(`[dash2dock] monitors-changed count=${Main.layoutManager.monitors.length}`);
         this._onMonitorsChanged();
         this._updateMultiMonitorPreference();
       },
@@ -835,6 +803,7 @@ export default class Dash2DockLiteExt extends Extension {
       this
     );
 
+    const onWindowMonitorChanged = this._queueWindowMonitorRefresh.bind(this);
     global.display.connectObject(
       'notify::focus-window',
       this._onFocusWindow.bind(this),
@@ -842,8 +811,12 @@ export default class Dash2DockLiteExt extends Extension {
       this._onFullScreen.bind(this),
       'restacked',
       this._onRestacked.bind(this),
+      'window-created', onWindowMonitorChanged,
+      'window-entered-monitor', onWindowMonitorChanged,
+      'window-left-monitor', onWindowMonitorChanged,
       this
     );
+    global.window_manager.connectObject('destroy', onWindowMonitorChanged, this);
 
     // global.stage.connectObject(
     //   'key-press-event',
@@ -882,6 +855,10 @@ export default class Dash2DockLiteExt extends Extension {
   }
 
   _removeEvents() {
+    if (this._windowMonitorUpdateId) {
+      GLib.source_remove(this._windowMonitorUpdateId);
+      this._windowMonitorUpdateId = 0;
+    }
     this._appSystem.disconnectObject(this);
     this._appSystem = null;
     this._appFavorites.disconnectObject(this);
@@ -892,6 +869,7 @@ export default class Dash2DockLiteExt extends Extension {
     Main.layoutManager.disconnectObject(this);
     Main.sessionMode.disconnectObject(this);
     global.display.disconnectObject(this);
+    global.window_manager.disconnectObject(this);
     global.stage.disconnectObject(this);
     St.TextureCache.get_default().disconnectObject(this);
     St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
@@ -939,10 +917,20 @@ export default class Dash2DockLiteExt extends Extension {
     });
   }
 
-  _onAppsChanged() {
+  _queueWindowMonitorRefresh() {
+    if (!this.isolate_monitors || this.favorites_only || this._windowMonitorUpdateId) {
+      return;
+    }
+    this._windowMonitorUpdateId = GLib.idle_add_once(GLib.PRIORITY_DEFAULT_IDLE, () => {
+      this._windowMonitorUpdateId = 0;
+      this._onAppsChanged('window-monitor');
+    });
+  }
+
+  _onAppsChanged(reason) {
     let listeners = [...this.listeners];
     listeners.forEach((l) => {
-      if (l._onAppsChanged) l._onAppsChanged();
+      if (l._onAppsChanged) l._onAppsChanged(reason);
     });
   }
 
@@ -1067,11 +1055,13 @@ export default class Dash2DockLiteExt extends Extension {
   }
 
   _updateMultiMonitorPreference() {
-    // console.log('update monitors');
-    this.destroyDocks();
-    this._loTimer.runOnce(() => {
-      this.startUp();
-    }, 500);
+    if (this._monitorUpdateSeq) {
+      this._loTimer.runDebounced(this._monitorUpdateSeq);
+    } else {
+      this._monitorUpdateSeq = this._loTimer.runDebounced(
+        () => this.startUp(), 500, 'monitorUpdate'
+      );
+    }
   }
 
   _updateIconResolution(disable) {

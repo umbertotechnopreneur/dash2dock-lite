@@ -123,7 +123,7 @@ class DockItemMenu extends PopupMenu.PopupMenu {
 
   popup() {
     this.open(BoxPointer.PopupAnimation.FULL);
-    this._menuManager.ignoreRelease();
+    this._menuManager.ignoreRelease?.();
   }
 
   destroy() {
@@ -138,7 +138,7 @@ class DockItemMenu extends PopupMenu.PopupMenu {
 }
 
 const DockItemOverlay = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockItemOverlay' },
   class DockItemOverlay extends St.Widget {
     _init(renderer, params) {
       super._init({
@@ -155,7 +155,7 @@ const DockItemOverlay = GObject.registerClass(
 );
 
 export const DockItemDotsOverlay = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockItemDotsOverlay' },
   class DockItemDotsOverlay extends DockItemOverlay {
     _init(renderer, params = {}) {
       super._init(renderer, {
@@ -221,7 +221,7 @@ export const DockItemDotsOverlay = GObject.registerClass(
 );
 
 export const DockItemBadgeOverlay = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockItemBadgeOverlay' },
   class DockItemBadgeOverlay extends DockItemOverlay {
     _init(renderer, params = {}) {
       super._init(renderer, {
@@ -266,7 +266,7 @@ export const DockItemBadgeOverlay = GObject.registerClass(
 );
 
 export const DockIcon = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockIcon' },
   class DockIcon extends DashIcon {
     _init(app) {
       super._init(app);
@@ -358,7 +358,7 @@ export const DockIcon = GObject.registerClass(
 );
 
 export const DockItemContainer = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockItemContainer' },
   class DockItemContainer extends DashItemContainer {
     _init(params) {
       super._init({
@@ -470,7 +470,7 @@ export const DockItemContainer = GObject.registerClass(
 );
 
 export const DockBackground = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockBackground' },
   class DockBackground extends St.Widget {
     _init(params) {
       super._init({

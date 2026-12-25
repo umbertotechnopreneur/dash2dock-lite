@@ -19,7 +19,7 @@ import { Vector } from './vector.js';
 const ANIM_POSITION_PER_SEC = 450 / 1000;
 
 export const DockItemList = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDockItemList' },
   class DockItemList extends St.Widget {
     _init(renderer, params) {
       super._init({

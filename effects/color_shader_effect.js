@@ -27,7 +27,7 @@ export const getShaderSource = (extensionDir, filename) => {
 };
 
 export const ColorShaderEffect = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleColorShaderEffect' },
   class ColorShaderEffect extends Clutter.ShaderEffect {
     _init(params = {}, shaderFilename = '') {
       this._red = null;

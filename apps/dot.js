@@ -9,7 +9,7 @@ import St from 'gi://St';
 import { Drawing } from '../drawing.js';
 
 export const Dot = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDot' },
   class Dot extends St.Widget {
     _init(x, settings = {}) {
       super._init({
@@ -34,7 +34,7 @@ export const Dot = GObject.registerClass(
 );
 
 const DotCanvas = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDotCanvas' },
   class DotCanvas extends St.DrawingArea {
     _init(settings = {}) {
       super._init({

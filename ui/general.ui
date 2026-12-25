@@ -78,6 +78,18 @@
             </child>
           </object>
         </child>
+        <child>
+          <object class="AdwActionRow">
+            <property name="title" translatable="yes">Running Apps by Monitor</property>
+            <property name="subtitle" translatable="yes">Show unpinned apps only on monitors where they have an open window.</property>
+            <property name="activatable-widget">isolate-monitors</property>
+            <child>
+              <object class="GtkSwitch" id="isolate-monitors">
+                <property name="valign">center</property>
+              </object>
+            </child>
+          </object>
+        </child>
       </object>
     </child>
     <child>

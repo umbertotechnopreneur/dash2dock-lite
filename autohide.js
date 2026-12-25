@@ -48,7 +48,7 @@ export let AutoHide = class {
     }
     this._animationSeq = null;
 
-    this.show();
+    this.show('autohide-disabled');
 
     this._enabled = false;
 
@@ -62,8 +62,8 @@ export let AutoHide = class {
   }
 
   _onMotionEvent() {
-    if (this.extension.pressure_sense && !this._shown) {
-      let monitor = this.dock._monitor;
+    const monitor = this.dock._monitor;
+    if (monitor && this.extension.pressure_sense && !this._shown) {
       let pointer = global.get_pointer();
       if (this.extension.simulated_pointer) {
         pointer = [...this.extension.simulated_pointer];
@@ -123,14 +123,14 @@ export let AutoHide = class {
       // console.log(`${this._dwell} ${dwell_count} ${this.extension.pressure_sense_sensitivity}`);
 
       if (this._dwell > dwell_count) {
-        this.show();
+        this.show('edge-pressure');
       }
     }
   }
 
   _onEnterEvent() {
     if (!this.extension.pressure_sense) {
-      this.show();
+      this.show('edge-hover');
     }
   }
 
@@ -149,28 +149,29 @@ export let AutoHide = class {
     this._debounceCheckHide();
   }
 
-  show() {
+  show(reason) {
     if (!this.dock._monitor || this.dock._monitor.inFullscreen) {
       return;
     }
     this._dwell = 0;
     this.frameDelay = 0;
     this._shown = true;
-    this.dock.slideIn();
+    this.dock.slideIn(reason);
   }
 
-  hide() {
+  hide(reason) {
     this._dwell = 0;
     this.frameDelay = 10;
     this._shown = false;
-    this.dock.slideOut();
+    this.dock.slideOut(reason);
   }
 
 
 
   _checkOverlap() {
     // console.log("checking overlap...");
-    if (this.extension._inOverview) {
+    const monitor = this.dock._monitor;
+    if (!monitor || this.extension._inOverview) {
       return false;
     }
     let pointer = global.get_pointer();
@@ -198,13 +199,12 @@ export let AutoHide = class {
 
     // console.log("checking fullscreen...");
 
-    if (this.dock._monitor && this.dock._monitor.inFullscreen) {
+    if (monitor.inFullscreen) {
       return true;
     }
 
     // console.log("checking windows...");
 
-    let monitor = this.dock._monitor;
     let actors = global.get_window_actors();
     let windows = actors.map((a) => a.get_meta_window());
     windows = windows.filter((w) => w.can_close());
@@ -265,9 +265,13 @@ export let AutoHide = class {
   _checkHide() {
     if (this._enabled) {
       if (this._checkOverlap()) {
-        this.hide();
+        let reason = 'autohide';
+        if (this.extension.autohide_dodge) {
+          reason = this.dock._monitor?.inFullscreen ? 'fullscreen' : 'window-overlap';
+        }
+        this.hide(reason);
       } else {
-        this.show();
+        this.show('autohide-check');
       }
     }
   }

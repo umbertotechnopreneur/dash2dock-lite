@@ -7,7 +7,7 @@ import GObject from 'gi://GObject';
 import { ColorShaderEffect } from './color_shader_effect.js';
 
 export const MonochromeEffect = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleD2DAMonochromeEffect' },
   class D2DAMonochromeEffect extends ColorShaderEffect {
     _init(params = {}) {
       super._init(params, 'monochrome_effect.glsl');

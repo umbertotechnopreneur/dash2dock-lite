@@ -2,9 +2,11 @@
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Fav from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Compat from './compat.js';
 
 import Shell from 'gi://Shell';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Clutter from 'gi://Clutter';
 import Graphene from 'gi://Graphene';
@@ -19,6 +21,8 @@ import { DockIcon, DockItemContainer, DockBackground } from './dockItems.js';
 import { DockItemList } from './dockItemMenu.js';
 import { AutoHide } from './autohide.js';
 import { Animator } from './animator.js';
+import { installDashRefresh } from './dashRefresh.js';
+import { showUnpinnedApp } from './appVisibility.js';
 import { live } from './probe.js';
 import {
   get_distance_sqr,
@@ -50,7 +54,7 @@ const MIN_SCROLL_RESOLUTION = 4;
 const MAX_SCROLL_RESOLUTION = 10;
 
 export let Dock = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleDashToDock' },
   class DashToDock extends St.Widget {
     _init(params) {
       super._init({
@@ -72,7 +76,8 @@ export let Dock = GObject.registerClass(
       this.connect('destroy', () => live('dock', -1));
 
       this._alignment = DockAlignment.CENTER;
-      this._monitorIndex = Main.layoutManager.primaryIndex;
+      this._monitorIndex = params.monitorIndex;
+      this._config = params.config;
       this._needsLayout = true;
 
       this._background = new DockBackground({ name: 'd2daBackground' });
@@ -199,6 +204,8 @@ export let Dock = GObject.registerClass(
         // handlers (connectObject) and its ctrl-alt-tab group on destroy
         this.dash.destroy();
         this.dash = null;
+        this._queueDashRefresh = null;
+        this._appIconsProblem = null;
         this._extraIcons = null;
         this._separator = null;
         this._icons = null;
@@ -371,7 +378,8 @@ export let Dock = GObject.registerClass(
       this.autohider._debounceCheckHide();
       return Clutter.EVENT_PROPAGATE;
     }
-    _onAppsChanged(evt) {
+    _onAppsChanged(reason) {
+      this._queueDashRefresh?.(reason);
       this._favorite_ids = Compat.getFavoriteAppIds(Fav.getAppFavorites());
       this._icons = null;
       this._needsLayout = true;
@@ -454,25 +462,33 @@ export let Dock = GObject.registerClass(
       });
     }
 
-    slideIn() {
+    slideIn(reason) {
       if (this._hidden) {
         this._hidden = false;
+        if (this.extension._settings?.get_boolean('debug-log')) {
+          console.log(`[dash2dock] visibility monitor=${this._monitorIndex} shown=true reason=${reason}`);
+        }
         this._beginAnimation();
       }
     }
 
-    slideOut() {
+    slideOut(reason) {
       if (this._list && this._list.visible) {
         return;
       }
       if (!this._hidden) {
         this._hidden = true;
+        if (this.extension._settings?.get_boolean('debug-log')) {
+          console.log(`[dash2dock] visibility monitor=${this._monitorIndex} shown=false reason=${reason}`);
+        }
         this._beginAnimation();
       }
     }
 
     getMonitor() {
-      this._monitorIndex = this.extension._queryDisplay(this._monitorIndex);
+      if (!this._config) {
+        this._monitorIndex = this.extension._queryDisplay(this._monitorIndex);
+      }
       let m =
         Main.layoutManager.monitors[this._monitorIndex] ||
         Main.layoutManager.primaryMonitor;
@@ -502,19 +518,18 @@ export let Dock = GObject.registerClass(
         }
       }
       let dashBox = Compat.getDashBox(this.dash);
+      const onIconChildrenChanged = () => {
+        this._icons = null;
+        this._needsLayout = true;
+        if (!this._destroyed && !this._refreshingAppIcons && dash.get_stage()) {
+          this._beginAnimation();
+        }
+      };
       if (dashBox) {
         dashBox.clip_to_allocation = false;
         dashBox.connectObject(
-          'child-added', () => {
-            this._icons = null;
-            this._needsLayout = true;
-            this._beginAnimation();
-          },
-          'child-removed', () => {
-            this._icons = null;
-            this._needsLayout = true;
-            this._beginAnimation();
-          },
+          'child-added', onIconChildrenChanged,
+          'child-removed', onIconChildrenChanged,
           this
         );
       }
@@ -523,16 +538,8 @@ export let Dock = GObject.registerClass(
         name: 'd2daExtraIcons',
       });
       this._extraIcons.connectObject(
-        'child-added', () => {
-          this._icons = null;
-          this._needsLayout = true;
-          this._beginAnimation();
-        },
-        'child-removed', () => {
-          this._icons = null;
-          this._needsLayout = true;
-          this._beginAnimation();
-        },
+        'child-added', onIconChildrenChanged,
+        'child-removed', onIconChildrenChanged,
         this
       );
       if (dashBox) {
@@ -569,7 +576,67 @@ export let Dock = GObject.registerClass(
       );
 
       this.dash.opacity = 0;
+      if (Number.parseInt(Config.PACKAGE_VERSION, 10) === 50) {
+        if (dashBox && typeof dash._redisplay === 'function' &&
+            typeof dash._queueRedisplay === 'function') {
+          this._queueDashRefresh = installDashRefresh(dash, (reasons) => {
+            this._refreshAppIcons(dashBox, reasons);
+          });
+        } else {
+          console.warn('[dash2dock] app-refresh-unavailable: Shell Dash API changed');
+        }
+      }
       return dash;
+    }
+
+    _refreshAppIcons(dashBox, reasons) {
+      const start = GLib.get_monotonic_time();
+      const context = `monitor=${this._monitorIndex} reason=${reasons.join(',')}`;
+      try {
+        this._refreshingAppIcons = true;
+        this.dash._redisplay();
+        this._icons = null;
+        this._needsLayout = true;
+        this._beginAnimation();
+
+        const favorites = this._favorite_ids.length;
+        const runningApps = Shell.AppSystem.get_default().get_running();
+        const running = runningApps.length;
+        const expectedRunning = runningApps.filter(app =>
+          !this._favorite_ids.includes(app.get_id()) && this._showUnpinnedApp(app)
+        ).length;
+        const appItems = new Set(dashBox.get_children().filter((item) =>
+          !item.animatingOut && (item.child?.app || item.child?._delegate?.app)
+        ));
+        const selected = (this._icons ?? []).filter((item) => appItems.has(item)).length;
+        const expectedApps = favorites > 0 || expectedRunning > 0;
+        let problem = null;
+        if (expectedApps && appItems.size === 0) {
+          problem = 'app-list-empty';
+        } else if (expectedApps && selected === 0) {
+          problem = 'no-icons-selected';
+        }
+        const elapsed = Math.round((GLib.get_monotonic_time() - start) / 1000);
+        const counts = `favorites=${favorites} running=${running} expected-running=${expectedRunning} app-items=${appItems.size} selected-icons=${selected}`;
+        const details = `${context} ${counts} favorites-only=${this.extension.favorites_only} elapsed-ms=${elapsed}`;
+        if (problem && this._appIconsProblem !== problem) {
+          console.warn(`[dash2dock] ${problem} ${details}`);
+        } else if (!problem && this._appIconsProblem) {
+          console.log(`[dash2dock] app-icons-recovered ${details}`);
+        } else if (reasons.includes('initial') ||
+                   this.extension._settings?.get_boolean('debug-log')) {
+          console.log(`[dash2dock] app-refresh ${details}`);
+        }
+        this._appIconsProblem = problem;
+      } catch (err) {
+        const signature = `app-refresh-error: ${err.message}`;
+        if (this._appIconsProblem !== signature) {
+          console.error(`[dash2dock] app-refresh-error ${context}`, err);
+          this._appIconsProblem = signature;
+        }
+      } finally {
+        this._refreshingAppIcons = false;
+      }
     }
 
     addToChrome() {
@@ -671,16 +738,22 @@ export let Dock = GObject.registerClass(
       try {
         let favorites = Fav.getAppFavorites().getFavoriteMap();
         apps = Object.keys(favorites).length;
-        if (!this.extension.favorites_only) {
-          apps += Shell.AppSystem.get_default()
-            .get_running()
-            .filter((app) => !(app.get_id() in favorites)).length;
-        }
+        apps += Shell.AppSystem.get_default().get_running().filter(app =>
+          !(app.get_id() in favorites) && this._showUnpinnedApp(app)
+        ).length;
       } catch {
         // fall back to the actors found
         return icons.length;
       }
       return apps + others;
+    }
+
+    _showUnpinnedApp(app) {
+      return showUnpinnedApp(app, {
+        favoritesOnly: this.extension.favorites_only,
+        isolateMonitors: this.extension.isolate_monitors,
+        monitorIndex: this._monitorIndex,
+      });
     }
 
     // Structure for dash icon container widgets - g42,g43,g44,g45,g46
@@ -705,7 +778,7 @@ export let Dock = GObject.registerClass(
     }
 
     _inspectIcon(c) {
-      if (!c.visible) return false;
+      if (!c.visible && !c._d2daFiltered && c._cls !== 'dash-separator') return false;
 
       // being removed by the Shell Dash (eases scale to 0, then destroys);
       // collapse it now so layout already matches the final state
@@ -773,20 +846,22 @@ export let Dock = GObject.registerClass(
 
             let appId = Compat.getAppId(c._appwell);
 
-            // hide icons if favorites only
             if (
               !c.custom_icon &&
               this._favorite_ids &&
               !this._favorite_ids.includes(appId)
             ) {
-              if (this.extension.favorites_only) {
-                c._appwell.visible = false;
-                c.width = -1;
-                c.height = -1;
+              if (!this._showUnpinnedApp(c._appwell.app ?? c._appwell._delegate?.app)) {
+                c._d2daFiltered = true;
+                c.visible = false;
                 return false;
               } else if (!c._found) {
                 c._found = true;
               }
+            }
+            if (c._d2daFiltered) {
+              c._d2daFiltered = false;
+              c.visible = true;
             }
           }
           if (c._dot) {
@@ -915,9 +990,14 @@ export let Dock = GObject.registerClass(
       }
 
       // hide separator between running apps and favorites - if not needed
-      if (this.extension.favorites_only) {
+      if (this.extension.favorites_only ||
+          (this.extension.isolate_monitors && !this._icons.some(icon =>
+            !this._favorite_ids.includes(Compat.getAppId(icon._appwell))
+          ))) {
         if (this._separators.length) {
-          this._separators[0].visible = false;
+          const separator = this._separators[0];
+          separator.visible = false;
+          this._dashItems = this._dashItems.filter(item => item !== separator);
           this._separators = [];
         }
       } else {
@@ -946,6 +1026,8 @@ export let Dock = GObject.registerClass(
           let icon = showAppsIcon._icon;
           if (!icon._connected) {
             icon._connected = true;
+            const localIconName = this.extension.metadata['local-apps-icon-name'];
+            if (localIconName) icon.icon_name = localIconName;
             icon.connectObject(
               'button-press-event',
               () => {

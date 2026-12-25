@@ -201,6 +201,7 @@ export let Animator = class {
     }
 
     let m = dock.getMonitor();
+    if (!m) return;
     let pointer = global.get_pointer();
 
     // simulated or transformed pointers
@@ -242,10 +243,12 @@ export let Animator = class {
 
     let idx = 0;
     let prevIcon = null;
-    animateIcons.forEach((icon) => {
-      if (!icon._icon) return;
+    for (const icon of animateIcons) {
+      // Redisplay can add items between frames, before Clutter places them.
+      // Wait for a complete set of positions before laying out the renderers.
+      if (!icon._icon || !icon.has_allocation()) return;
       let pos = icon.get_transformed_position();
-      if (!pos || isNaN(pos[0]) || isNaN(pos[1])) return;
+      if (!pos || !Number.isFinite(pos[0]) || !Number.isFinite(pos[1])) return;
 
       if (icon._found && !icon._handled) {
         icon._handled = true;
@@ -266,7 +269,7 @@ export let Animator = class {
         prevIcon._next = icon;
       }
       prevIcon = icon;
-    });
+    }
 
     let noAnimation = !dock.extension.animate_icons_unmute;
     if (dock._dragging) {

@@ -6,7 +6,7 @@ import St from 'gi://St';
 import { Drawing } from '../drawing.js';
 
 export const Calendar = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleCalendar' },
   class Calendar extends St.Widget {
     _init(x, settings = {}) {
       super._init({
@@ -35,7 +35,7 @@ export const Calendar = GObject.registerClass(
 );
 
 const CalendarCanvas = GObject.registerClass(
-  {},
+  { GTypeName: 'Dash2DockLocaleCalendarCanvas' },
   class CalendarCanvas extends St.DrawingArea {
     _init(settings = {}) {
       super._init({
