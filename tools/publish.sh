@@ -26,15 +26,18 @@ fi
 
 REL_VERSION="${1:-${VERSION:-}}"
 
-BUILD_DIR="$REPO_ROOT/build"
+mkdir -p "$REPO_ROOT/artifacts/tmp"
+stage=$(mktemp -d "$REPO_ROOT/artifacts/tmp/dock.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+BUILD_DIR="$stage/build"
+if [[ -n $REL_VERSION && ! $REL_VERSION =~ ^v?[0-9][0-9A-Za-z._-]*$ ]]; then
+  usage
+fi
 UUID="$(python3 -c "import json; print(json.load(open('$REPO_ROOT/metadata.json'))['uuid'])" 2>/dev/null || echo "dash2dock-lite@icedman.github.com")"
-ZIP_FILE="$REPO_ROOT/${UUID}.zip"
+ZIP_FILE="$REPO_ROOT/artifacts/${UUID}.zip"
 
 echo "==> Packaging ${UUID}..."
 
-# Clean build directory and existing zip
-rm -rf "$BUILD_DIR"
-rm -f "$ZIP_FILE"
 mkdir -p "$BUILD_DIR"
 
 # Copy root metadata, styles, and docs
@@ -70,18 +73,22 @@ rm -f "$BUILD_DIR/apps/mount-dash2dock-lite.desktop"
 rm -f "$BUILD_DIR/"*_.js
 
 # Package into zip
-rm -f "$REPO_ROOT"/*.zip
 (
   cd "$BUILD_DIR"
-  zip -qr "$ZIP_FILE" .
+  zip -qr "$stage/extension.zip" .
 )
+mv -f -- "$stage/extension.zip" "$ZIP_FILE"
 
 echo "==> Successfully created standard EGO zip: ${ZIP_FILE} ($(du -h "$ZIP_FILE" | cut -f1))"
 
 if [ -n "$REL_VERSION" ]; then
   # Strip leading 'v' if provided
   REL_VERSION="${REL_VERSION#v}"
-  VERSIONED_ZIP="$REPO_ROOT/dash2dock-lite-v${REL_VERSION}.zip"
-  cp "$ZIP_FILE" "$VERSIONED_ZIP"
+  VERSIONED_ZIP="$REPO_ROOT/artifacts/dash2dock-lite-v${REL_VERSION}.zip"
+  cp "$ZIP_FILE" "$stage/versioned.zip"
+  mv -f -- "$stage/versioned.zip" "$VERSIONED_ZIP"
+  for older in "$REPO_ROOT"/artifacts/dash2dock-lite-v[0-9]*.zip; do
+    if [[ -f $older && $older != "$VERSIONED_ZIP" ]]; then rm -f -- "$older"; fi
+  done
   echo "==> Created versioned release zip: ${VERSIONED_ZIP} ($(du -h "$VERSIONED_ZIP" | cut -f1))"
 fi

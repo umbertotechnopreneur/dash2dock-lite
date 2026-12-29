@@ -5,3 +5,6 @@ dist
 *.zip
 _*.js
 TODO.md
+
+# Local build output and scratch files
+/artifacts/

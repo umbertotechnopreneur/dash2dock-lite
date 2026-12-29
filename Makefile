@@ -17,13 +17,15 @@ check-devkit:
 		exit 1; }
 
 build:
-	glib-compile-schemas --strict --targetdir=schemas/ schemas
+	mkdir -p artifacts/schemas
+	glib-compile-schemas --strict --targetdir=artifacts/schemas/ schemas
 
 install: build
 	echo "installing..."
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
 	mkdir -p ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
-	cp -R ./* ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
+	cp -R $(filter-out ./artifacts ./scripts,$(wildcard ./*)) ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
+	cp artifacts/schemas/gschemas.compiled ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/schemas/
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/build
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/Makefile
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/tests
@@ -36,7 +38,7 @@ install: build
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/package-lock.json
 
 clean:
-	rm -rf ./build
+	rm -rf ./artifacts/build
 
 publish:
 	./tools/publish.sh $(VERSION)
@@ -45,7 +47,7 @@ install-zip:
 	echo "installing zip..."
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com
 	mkdir -p ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
-	unzip -q dash2dock-lite@icedman.github.com.zip -d ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
+	unzip -q artifacts/dash2dock-lite@icedman.github.com.zip -d ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
 
 test-prefs:
 	gnome-extensions prefs dash2dock-lite@icedman.github.com
@@ -67,31 +69,32 @@ test-shell2: check-devkit install
 	rm -f $(DISABLE_EXT_FLAG)
 
 g44: build
-	rm -rf ./build
-	mkdir -p ./build
-	mkdir -p ./build/apps
-	mkdir -p ./build/effects
-	mkdir -p ./build/preferences
+	rm -rf ./artifacts/build
+	mkdir -p ./artifacts/build
+	mkdir -p ./artifacts/build/apps
+	mkdir -p ./artifacts/build/effects
+	mkdir -p ./artifacts/build/preferences
 	python3 ./tools/transpile.py
 	rm -rf ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
 	mkdir -p ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
-	cp -R ./schemas ./build
-	cp -R ./themes ./build
-	cp -R ./ui ./build
-	cp -R apps/*.sh ./build/apps
-	cp -R apps/*.desktop ./build/apps
-	rm -rf build/apps/mount-dash2dock-lite.desktop
-	cp ./effects/*.glsl ./build/effects
-	cp ./LICENSE* ./build
-	-cp ./CHANGELOG* ./build 2>/dev/null || true
-	cp ./README* ./build
-	cp ./stylesheet.css ./build
-	cp ./apps/recents.js ./build/apps
-	cp -r ./build/* ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
+	cp -R ./schemas ./artifacts/build
+	cp artifacts/schemas/gschemas.compiled ./artifacts/build/schemas/
+	cp -R ./themes ./artifacts/build
+	cp -R ./ui ./artifacts/build
+	cp -R apps/*.sh ./artifacts/build/apps
+	cp -R apps/*.desktop ./artifacts/build/apps
+	rm -rf artifacts/build/apps/mount-dash2dock-lite.desktop
+	cp ./effects/*.glsl ./artifacts/build/effects
+	cp ./LICENSE* ./artifacts/build
+	-cp ./CHANGELOG* ./artifacts/build 2>/dev/null || true
+	cp ./README* ./artifacts/build
+	cp ./stylesheet.css ./artifacts/build
+	cp ./apps/recents.js ./artifacts/build/apps
+	cp -r ./artifacts/build/* ~/.local/share/gnome-shell/extensions/dash2dock-lite@icedman.github.com/
 
 publish-g44: g44
 	echo "publishing..."
-	cd build ; \
+	cd artifacts/build ; \
 	zip -qr ../dash2dock-lite@icedman.github.com.zip .
 
 test-prefs-g44: g44
@@ -109,7 +112,7 @@ lint:
 
 # Fast parse-only syntax check of all shipped JS (ESLint: `make lint`).
 check:
-	find . -path ./node_modules -prune -o -path ./build -prune -o -path ./tests -prune \
+	find . -path ./node_modules -prune -o -path ./artifacts/build -prune -o -path ./tests -prune \
 		-o -path ./tools -prune -o -name '*.js' -print \
 		| xargs -n1 node --experimental-default-type=module --check
 	@echo "check: OK"
@@ -129,7 +132,7 @@ xml-lint:
 	find . -name "*.ui" -type f -exec xmllint --output '{}' --format '{}' \;
 
 pretty: xml-lint
-	rm -rf ./build/*
+	rm -rf ./artifacts/build/*
 	prettier --single-quote --write "**/*.js"
 
 todo:

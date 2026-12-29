@@ -9,7 +9,7 @@ from pprint import pprint
 imports = []
 
 def modifyMetadata():
-    o = open("./build/metadata.json", "w")
+    o = open("./artifacts/build/metadata.json", "w")
     for l in open("./metadata.json", "r"):
         if '"45"' in l:
             l = '"42", "43", "44"\n'
@@ -76,14 +76,14 @@ importMap = [
 def dump(f):
     if not f.endswith(".js"):
         return
-    if "build/" in f:
+    if "build/" in f or "artifacts/" in f:
         return
     if "tests/" in f:
         return
     if "imports_" in f:
         return
     f = f.strip()
-    of = f.replace("./", "./build/")
+    of = f.replace("./", "./artifacts/build/")
     
     output = open(of, "w")
 
